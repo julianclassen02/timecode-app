@@ -225,7 +225,7 @@
         if (res.error && /active_elsewhere|no_sessions/.test(res.error.message || '')) {
           /* nothing is thrown away: the logs wait on this laptop until the other match is ended or a pack is bought */
           setSync(true); retryT = setTimeout(flush, 15000);
-          if (!overlayOpen() && Date.now() - blockedAt > 60000) { blockedAt = Date.now(); if (/no_sessions/.test(res.error.message)) openBuy('No sessions left'); else openGuard(flush); }
+          if (!overlayOpen() && Date.now() - blockedAt > 60000) { blockedAt = Date.now(); if (/no_sessions/.test(res.error.message)) openPlans('No matches left this month'); else openGuard(flush); }
           return;
         }
         if (res.error) {
@@ -660,30 +660,47 @@
     S.matches.unshift(m); saveMatch(m); switchMatch(m.id);
     return m;
   }
-  /* ================= session packs ================= */
-  /* The server sends `credits` only to accounts on paid plans, so everything here stays hidden for everyone else. */
-  var PACKS = [{ n: 50, p: 10.99 }, { n: 100, p: 12.99 }, { n: 250, p: 16.99 }];
+  /* ================= plans ================= */
+  /* The server sends `credits` ({plan, left, limit, resets, renews}) only once plans are switched on for an account, so everything here stays hidden for everyone else. */
+  var PLANS = [
+    { id: 'free', name: 'Free', price: 0, n: 2, has: ['Live logging and lineup import', 'PDF and CSV export', 'View logs shared with you'] },
+    { id: 'basic', name: 'Basic', price: 19, n: 8, has: ['Everything in Free'] },
+    { id: 'pro', name: 'Pro', price: 39, n: 20, has: ['Everything in Basic', 'Share logs and create groups', '5 paper log scans a month'] },
+    { id: 'team', name: 'Team', price: 249, from: true, n: 100, has: ['Everything in Pro', '5 people, \u00a345 for each extra', '30 paper log scans a month', 'Pay by invoice'] }];
   function credits() { return (readUsageCache() || {}).credits || null; }
-  function openBuy(title) {
-    var pick = 100, opts = h('div', { class: 'packs', role: 'radiogroup', 'aria-label': 'Pack' });
-    PACKS.forEach(function (k) {
-      opts.appendChild(h('label', { class: 'pack' }, h('input', { type: 'radio', name: 'pack', value: String(k.n), checked: k.n === pick, onchange: function () { pick = k.n; } }),
-        h('b', { text: String(k.n) }), h('span', { text: 'sessions' }), h('strong', { text: '\u00a3' + k.p.toFixed(2) })));
+  function planOf(id) { return PLANS.filter(function (p) { return p.id === id; })[0] || PLANS[0]; }
+  function planTick() { var e = h('span', { class: 'ptick', 'aria-hidden': 'true' }); e.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>'; return e; }
+  function openPlans(title) {
+    var mine = planOf((credits() || {}).plan), grid = h('div', { class: 'plans' });
+    PLANS.forEach(function (p) {
+      var on = p === mine, up = p.price > mine.price;
+      grid.appendChild(h('section', { class: 'plan' + (on ? ' on' : ''), 'aria-label': p.name },
+        h('h3', { text: p.name }), h('div', { class: 'pprice' }, p.from ? h('span', { text: 'from' }) : null, h('b', { text: '\u00a3' + p.price }), p.price ? h('span', { text: 'a year' }) : null),
+        h('div', { class: 'pnum' }, h('b', { text: String(p.n) }), ' matches a month' + (p.id === 'team' ? ', shared' : '')),
+        (function () { var ul = h('ul'); p.has.forEach(function (t) { ul.appendChild(h('li', null, planTick(), h('span', { text: t }))); }); return ul; })(),
+        on ? h('span', { class: 'pcur', text: 'Current plan' })
+          : p.id === 'team' ? h('a', { class: 'btn', href: 'mailto:support@timecodelog.com?subject=' + encodeURIComponent('Timecode Team plan'), text: 'Contact us' })
+          : up ? h('button', { class: 'btn' + (p.id === 'pro' ? ' primary' : ''), text: 'Choose ' + p.name, onclick: function () { confirmPlan(p, title); } }) : h('span')));
     });
+    openModal(title || 'Plans', h('div', { class: 'mb plansb' }, grid, h('p', { class: 'pfine', text: 'Billed yearly. Limits reset every month.' })));
+    $('modal').classList.add('plansm');
+  }
+  function confirmPlan(p, title) {
     var ok = h('input', { type: 'checkbox', id: 'buyOk' });
     var go = h('button', { class: 'btn primary', text: 'Continue to payment', disabled: true, onclick: async function () {
       go.disabled = true; go.textContent = 'Opening\u2026';
       try {
-        var r = await sb.functions.invoke('create-checkout', { body: { sessions: pick, consent: true } });
+        var r = await sb.functions.invoke('create-checkout', { body: { plan: p.id, consent: true } });
         if (r && !r.error && r.data && /^https:\/\/checkout\.stripe\.com\//.test(r.data.url)) { location.href = r.data.url; return; }
       } catch (e) { /* fall through */ }
       go.disabled = !ok.checked; go.textContent = 'Continue to payment'; toast('Could not open the payment page. Try again.');
     } });
     ok.addEventListener('change', function () { go.disabled = !ok.checked; });
-    openModal(title || 'Buy sessions', h('div', { class: 'mb buyb' }, opts,
-      h('div', { class: 'buyval', text: 'One-off payment. Sessions are valid for 12 months.' }),
-      h('label', { class: 'buyok', for: 'buyOk' }, ok, h('span', null, 'I agree to the ', h('a', { href: 'terms.html', target: '_blank', rel: 'noopener', text: 'Terms of Service' }), ', including immediate access to my sessions and losing my 14-day right to cancel once I use one.'))),
-      [h('button', { class: 'btn backb', text: 'Back', onclick: closeModal }), go]);
+    openModal(p.name, h('div', { class: 'mb buyb' },
+      h('div', { class: 'pprice' }, h('b', { text: '\u00a3' + p.price }), h('span', { text: 'a year' })),
+      h('div', { class: 'buyval', text: p.n + ' matches a month. Renews every year at \u00a3' + p.price + ' until you cancel.' }),
+      h('label', { class: 'buyok', for: 'buyOk' }, ok, h('span', null, 'I agree to the ', h('a', { href: 'terms.html', target: '_blank', rel: 'noopener', text: 'Terms of Service' }), ', including immediate access to my plan and losing my 14-day right to cancel once I use it.'))),
+      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openPlans(title); } }), go]);
     $('modal').classList.add('buym');
   }
   /* Back from Stripe's payment page: the payment is checked straight away rather than waiting for Stripe's own message. */
@@ -792,7 +809,7 @@
     return h('div', { class: 'nmteam' }, sw, inp, pop);
   }
   function openNewMatch() {
-    var cr = credits(); if (cr && cr.left <= 0) { openBuy('No sessions left'); return; }
+    var cr = credits(); if (cr && cr.left <= 0) { openPlans('No matches left this month'); return; }
     if (cr) otherLive().then(function (o) { if (o) openGuard(openNewMatch); });
     var d = { id: uuid(), competition: '', has_et: false, has_pens: false, ct: DEF_CT.slice(), shots: [], read: { status: 'idle' } };
     var hm = h('input', { id: 'nmHome', placeholder: 'Home team', autocomplete: 'off' });
@@ -938,7 +955,7 @@
     i.addEventListener('change', function () { var l = Array.prototype.filter.call(i.files || [], function (f) { return f && (!f.type || /^image\//.test(f.type)); }); i.remove(); if (l.length) got(l); });
     document.body.appendChild(i); i.click();
   }
-  function startScan() { var cr = credits(); if (cr && cr.left <= 0) { openBuy('No sessions left'); return; } pickPhotos(openScan); }
+  function startScan() { var cr = credits(); if (cr && cr.left <= 0) { openPlans('No matches left this month'); return; } pickPhotos(openScan); }
   /* A page as a JPEG no longer than 2000 px: the size that is sent, shown and kept. */
   function pageImg(file) {
     return new Promise(function (res, rej) {
@@ -2962,10 +2979,10 @@
     function drawUsage(a) {
       useSec.textContent = '';
       if (!a.admin && a.credits) {
-        var n = a.credits.left, ex = a.credits.expires;
-        useSec.appendChild(head('Sessions', ex && n ? 'Next expiry ' + new Date(ex).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''));
-        useSec.appendChild(h('div', { class: 'crow' }, h('div', { class: 'ubig' }, h('b', { text: String(n) }), h('span', { text: n === 1 ? 'session left' : 'sessions left' })),
-          h('button', { class: 'btn buybtn', text: 'Buy sessions', onclick: function () { openBuy(); } })));
+        var n = a.credits.left, pl = planOf(a.credits.plan);
+        useSec.appendChild(head(pl.name + ' plan', 'Resets ' + resetIn(a.credits.resets)));
+        useSec.appendChild(h('div', { class: 'crow' }, h('div', { class: 'ubig' }, h('b', { text: String(n) }), h('span', { text: n === 1 ? 'match left' : 'matches left' })),
+          h('button', { class: 'btn buybtn', text: 'Plans', onclick: function () { openPlans(); } })));
         drawFeedback(); return;
       }
       if (!a.admin) {
