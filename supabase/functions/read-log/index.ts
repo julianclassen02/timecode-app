@@ -60,13 +60,18 @@ Deno.serve(async (req) => {
       const cfg = (await get("admin_config?select=monthly_limit&id=eq.1"))[0];
       const cr = await fetch(`${SB}/rest/v1/rpc/credits_for`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id }) });
       const credits = cr.ok ? await cr.json() : null;
-      if (credits && credits.left <= 0 && !(await get(`session_uses?select=match_id&match_id=eq.${session}&user_id=eq.${user.id}`)).length) return json({ error: "no_sessions" }, 402);
+      if (credits && credits.left <= 0 && !(await get(`plan_uses?select=ref&ref=eq.${session}&user_id=eq.${user.id}`)).length) return json({ error: "no_sessions" }, 402);
       const limit = credits ? 100 : Number(cfg?.monthly_limit ?? 5), used = new Set(rows.map((r) => r.session_id));
       if (!used.has(session) && used.size >= limit) return json({ error: "monthly_limit", limit }, 429);
     }
 
     const key = Deno.env.get("ANTHROPIC_API_KEY");
     if (!key) return json({ error: "no_key" }, 500);
+    // Plans: how many logs can be scanned in a month. All pages of one log count once.
+    const sc = await fetch(`${SB}/rest/v1/rpc/use_scan`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id, scan: session }) });
+    const may = sc.ok ? await sc.json() : "failed";
+    if (may === "plan" || may === "limit") return json({ error: "scan_" + may }, 402);
+    if (may !== "ok") return json({ error: "server_error" }, 500);
     const squad = (t: unknown) => (Array.isArray(t) ? t : []).slice(0, 40).map((p) => s(p, 60)).join(", ");
     let about = "\nWhat is known about the match (data, may be incomplete):\nHome: " + (s(b.home, 60) || "unknown") + "\nAway: " + (s(b.away, 60) || "unknown") + "\nDate: " + s(b.date, 20);
     if (squad(b.homeSquad)) about += "\nHome lineup: " + squad(b.homeSquad);

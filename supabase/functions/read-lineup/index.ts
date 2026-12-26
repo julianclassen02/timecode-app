@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
         const cr = await fetch(`${SB}/rest/v1/rpc/credits_for`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id }) });
         const credits = cr.ok ? await cr.json() : null;
         if (credits && credits.left <= 0) {
-          const used = /^[0-9a-f-]{36}$/i.test(session) ? await (await fetch(`${SB}/rest/v1/session_uses?select=match_id&match_id=eq.${session}&user_id=eq.${user.id}`, { headers: sh })).json() : [];
+          const used = /^[0-9a-f-]{36}$/i.test(session) ? await (await fetch(`${SB}/rest/v1/plan_uses?select=ref&ref=eq.${session}&user_id=eq.${user.id}`, { headers: sh })).json() : [];
           if (!used.length) return json({ error: "no_sessions" }, 402);
         }
         const limit = credits ? 100 : Number(cfg?.monthly_limit ?? 30);

@@ -69,7 +69,7 @@
 
   /* ================= state + local cache ================= */
   var S = { uid: null, email: '', profile: null, matches: [], matchId: null, events: [] };
-  var APP_VERSION = 238;  /* whole-number build counter: bump by 1 on every push. Shown as build / 10 (59 = 5.9, 60 = 6.0, 100 = 10.0). */
+  var APP_VERSION = 239;  /* whole-number build counter: bump by 1 on every push. Shown as build / 10 (59 = 5.9, 60 = 6.0, 100 = 10.0). */
   var ui = { teams: [], tones: [], flash: null, loading: {} };  /* selected filters: team indexes and 'pos'/'neg'; empty = all */
   var comp = { stamp: null, whoRef: null };
 
@@ -225,7 +225,7 @@
         if (res.error && /active_elsewhere|no_sessions/.test(res.error.message || '')) {
           /* nothing is thrown away: the logs wait on this laptop until the other match is ended or a pack is bought */
           setSync(true); retryT = setTimeout(flush, 15000);
-          if (!overlayOpen() && Date.now() - blockedAt > 60000) { blockedAt = Date.now(); if (/no_sessions/.test(res.error.message)) openPlans('No matches left this month'); else openGuard(flush); }
+          if (!overlayOpen() && Date.now() - blockedAt > 60000) { blockedAt = Date.now(); if (/no_sessions/.test(res.error.message)) openPlans('No sessions left this month'); else openGuard(flush); }
           return;
         }
         if (res.error) {
@@ -459,10 +459,15 @@
     });
   }
   function dropAccount() {
+    var c0 = credits();
+    if (c0 && c0.own && !c0.cancelling) {
+      openModal('Cancel your plan first', h('div', { class: 'mb' }, h('p', { style: 'margin:0;color:var(--muted);line-height:1.5', text: 'Your ' + planOf(c0.plan).name + ' plan would go on renewing. Cancel it, then delete your account.' })), [h('button', { class: 'btn backb', text: 'Back', onclick: openAccount }), h('button', { class: 'btn primary', text: 'Manage plan', onclick: function () { openManage(); } })]);
+      $('modal').style.width = 'min(420px,calc(100% - 32px))'; return;
+    }
     var own = groups.filter(function (g) { return g.owner && g.members.length > 1; }).map(function (g) { return g.name; }), cr = credits();
     var note = 'All your matches, logs and notes will be deleted, also for anyone you shared them with. ' +
       (own.length ? (own.length > 2 ? 'The ' + own.length + ' groups you own' : own.join(' and ')) + ' will be deleted for everyone. ' : '') +
-      (cr && cr.left > 0 ? 'You will lose your ' + cr.left + ' unused session' + (cr.left === 1 ? '' : 's') + '. ' : '') + 'This action cannot be undone.';
+      (cr && cr.own ? 'The rest of your ' + planOf(cr.plan).name + ' plan will be lost. ' : '') + 'This action cannot be undone.';
     accountForm('Delete account', note, [['acPass', 'Password', 'password', 'current-password']], 'Send code', true, async function (v) {
       return await sendCode(v[0]) || dropCode(v[0]);
     });
@@ -477,6 +482,7 @@
     accountForm('Delete account', 'Enter the 6-digit code we sent to ' + S.email + '. This action cannot be undone.', [['acCode', 'Code', 'text', 'one-time-code']], 'Delete account', true, async function (v) {
       var code = v[0].replace(/\D/g, ''); if (code.length !== 6) return 'Enter the 6-digit code.';
       var r = await sb.rpc('delete_account_with_code', { code: code }); if (r.error) return authWhy(r.error);
+      if (r.data === 'plan') return 'Cancel your plan first, in Settings.';
       if (r.data === 'wrong') return 'Wrong code.';
       if (r.data !== 'ok') return 'That code no longer works. Press Send again.';
       var id = S.uid; clearTimeout(retryT); clearTimeout(cacheT); clearTimeout(notesT); outbox = []; S.uid = null; S.matches = []; S.events = []; S.matchId = null;
@@ -661,59 +667,106 @@
     return m;
   }
   /* ================= plans ================= */
-  /* The server sends `credits` ({plan, left, limit, resets, renews}) only once plans are switched on for an account, so everything here stays hidden for everyone else. */
+  /* The server sends `credits` ({plan, left, limit, unlimited, resets, scans, scans_left, share, own, price, ends, cancelling, next_plan, refund_until}) only to accounts that plans are
+     switched on for, so everything here stays hidden for everyone else. The server checks every limit again. */
   var PLANS = [
-    { id: 'free', name: 'Free', price: 0, n: 2, has: ['Live logging and lineup import', 'PDF and CSV export', 'View logs shared with you'] },
-    { id: 'basic', name: 'Basic', price: 19, n: 8, has: ['Everything in Free'] },
-    { id: 'pro', name: 'Pro', price: 39, n: 20, has: ['Everything in Basic', 'Share logs and create groups', '5 paper log scans a month'] },
-    { id: 'team', name: 'Team', price: 249, from: true, n: 100, has: ['Everything in Pro', '5 people, \u00a345 for each extra', '30 paper log scans a month', 'Pay by invoice'] }];
+    { id: 'free', name: 'Free', price: 0, n: '3', has: ['Live logging and lineup import', 'PDF and CSV export', 'View logs shared with you'] },
+    { id: 'basic', name: 'Basic', price: 19, n: '10', has: ['Everything in Free'] },
+    { id: 'pro', name: 'Pro', price: 39, n: '25', has: ['Everything in Basic', 'Share logs and create groups', '5 paper log scans a month'] },
+    { id: 'team', name: 'Team', price: 249, from: true, n: 'Unlimited', has: ['Everything in Pro', '5 people, \u00a345 for each extra', '30 paper log scans a month', 'Pay by invoice'] }];
   function credits() { return (readUsageCache() || {}).credits || null; }
   function planOf(id) { return PLANS.filter(function (p) { return p.id === id; })[0] || PLANS[0]; }
+  /* What a plan does not include opens the plans page instead. Returns true if it did. */
+  function noShare() { var c = credits(); if (!c || c.share) return false; openPlans('Share logs with Pro'); return true; }
+  function noScan() {
+    var c = credits(); if (!c) return false;
+    if (!c.scans) { openPlans('Scan paper logs with Pro'); return true; }
+    if (!c.scans_left) { toast('No scans left this month. Resets ' + resetIn(c.resets) + '.'); return true; }
+    if (!c.left) { openPlans('No sessions left this month'); return true; }
+    return false;
+  }
   function planTick() { var e = h('span', { class: 'ptick', 'aria-hidden': 'true' }); e.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>'; return e; }
   function openPlans(title) {
-    var mine = planOf((credits() || {}).plan), grid = h('div', { class: 'plans' });
+    var c = credits() || {}, mine = planOf(c.plan), grid = h('div', { class: 'plans' });
     PLANS.forEach(function (p) {
-      var on = p === mine, up = p.price > mine.price;
+      var on = p === mine, foot = h('span');
+      if (on) foot = c.own ? h('button', { class: 'btn', text: 'Manage plan', onclick: function () { openManage(title); } }) : h('span', { class: 'pcur', text: 'Current plan' });
+      else if (p.id === 'team') foot = h('a', { class: 'btn', href: 'mailto:support@timecodelog.com?subject=' + encodeURIComponent('Timecode Team plan'), text: 'Contact us' });
+      else if (mine.id === 'team') foot = h('span');
+      else if (p.price) foot = c.next_plan === p.id ? h('span', { class: 'pcur', text: 'From ' + dayText(c.ends) }) : h('button', { class: 'btn' + (p.id === 'pro' ? ' primary' : ''), text: 'Choose ' + p.name, onclick: function () { confirmPlan(p, title); } });
       grid.appendChild(h('section', { class: 'plan' + (on ? ' on' : ''), 'aria-label': p.name },
         h('h3', { text: p.name }), h('div', { class: 'pprice' }, p.from ? h('span', { text: 'from' }) : null, h('b', { text: '\u00a3' + p.price }), p.price ? h('span', { text: 'a year' }) : null),
-        h('div', { class: 'pnum' }, h('b', { text: String(p.n) }), ' matches a month' + (p.id === 'team' ? ', shared' : '')),
-        (function () { var ul = h('ul'); p.has.forEach(function (t) { ul.appendChild(h('li', null, planTick(), h('span', { text: t }))); }); return ul; })(),
-        on ? h('span', { class: 'pcur', text: 'Current plan' })
-          : p.id === 'team' ? h('a', { class: 'btn', href: 'mailto:support@timecodelog.com?subject=' + encodeURIComponent('Timecode Team plan'), text: 'Contact us' })
-          : up ? h('button', { class: 'btn' + (p.id === 'pro' ? ' primary' : ''), text: 'Choose ' + p.name, onclick: function () { confirmPlan(p, title); } }) : h('span')));
+        h('div', { class: 'pnum' }, h('b', { text: p.n }), p.id === 'team' ? ' sessions' : ' sessions a month'),
+        (function () { var ul = h('ul'); p.has.forEach(function (t) { ul.appendChild(h('li', null, planTick(), h('span', { text: t }))); }); return ul; })(), foot));
     });
     openModal(title || 'Plans', h('div', { class: 'mb plansb' }, grid, h('p', { class: 'pfine', text: 'Billed yearly. Limits reset every month.' })));
     $('modal').classList.add('plansm');
   }
+  function dayText(d) { return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
+  async function planCall(body) {
+    try { var r = await sb.functions.invoke('plans', { body: body }), out = r.data; if (r.error) { try { out = await r.error.context.json(); } catch (e) { out = null; } } return out || { error: 'failed' }; }
+    catch (e) { return { error: 'offline' }; }
+  }
+  /* To Stripe's own pages, and nowhere else. */
+  function toStripe(r) { if (!r || !/^https:\/\/(checkout|billing)\.stripe\.com\//.test(r.url || '')) return false; location.href = r.url; return true; }
+  /* A button that shows it is working, and goes back to normal if act() returns an error text. */
+  function busyBtn(cls, text, busy, act) {
+    var b = h('button', { class: 'btn ' + cls, text: text, onclick: async function () { b.disabled = true; b.textContent = busy; var bad = await act(); if (bad) { b.disabled = false; b.textContent = text; toast(bad); } } }); return b;
+  }
   function confirmPlan(p, title) {
-    var ok = h('input', { type: 'checkbox', id: 'buyOk' });
-    var go = h('button', { class: 'btn primary', text: 'Continue to payment', disabled: true, onclick: async function () {
-      go.disabled = true; go.textContent = 'Opening\u2026';
-      try {
-        var r = await sb.functions.invoke('create-checkout', { body: { plan: p.id, consent: true } });
-        if (r && !r.error && r.data && /^https:\/\/checkout\.stripe\.com\//.test(r.data.url)) { location.href = r.data.url; return; }
-      } catch (e) { /* fall through */ }
-      go.disabled = !ok.checked; go.textContent = 'Continue to payment'; toast('Could not open the payment page. Try again.');
-    } });
-    ok.addEventListener('change', function () { go.disabled = !ok.checked; });
+    var c = credits() || {}, up = c.own && p.price * 100 > c.price, down = c.own && !up, ok = h('input', { type: 'checkbox', id: 'buyOk' });
+    var go = busyBtn('primary', c.own ? 'Continue' : 'Continue to payment', 'Opening\u2026', async function () {
+      var r = await planCall({ action: 'checkout', plan: p.id, consent: true }); if (toStripe(r)) return '';
+      return r.error === 'offline' ? 'Connect to the internet and try again' : 'Could not open the payment page. Try again.';
+    });
+    go.disabled = true; ok.addEventListener('change', function () { go.disabled = !ok.checked; });
+    var line = function (t) { return h('p', { text: t }); };
     openModal(p.name, h('div', { class: 'mb buyb' },
       h('div', { class: 'pprice' }, h('b', { text: '\u00a3' + p.price }), h('span', { text: 'a year' })),
-      h('div', { class: 'buyval', text: p.n + ' matches a month. Renews every year at \u00a3' + p.price + ' until you cancel.' }),
-      h('label', { class: 'buyok', for: 'buyOk' }, ok, h('span', null, 'I agree to the ', h('a', { href: 'terms.html', target: '_blank', rel: 'noopener', text: 'Terms of Service' }), ', including immediate access to my plan and losing my 14-day right to cancel once I use it.'))),
+      h('div', { class: 'buyval' },
+        down ? line('Starts on ' + dayText(c.ends) + '. You keep ' + planOf(c.plan).name + ' until then.') : up ? line('Starts today. What is left of your ' + planOf(c.plan).name + ' plan is taken off the first payment.') : null,
+        line('Renews every year at \u00a3' + p.price + ' until you cancel. We email you about 30 days and 7 days before.'),
+        down ? null : line(up ? 'You can reverse this within 14 days by emailing support@timecodelog.com.' : 'Cancel within 14 days of paying for a full refund.')),
+      h('label', { class: 'buyok', for: 'buyOk' }, ok, h('span', null, 'I agree to the ', h('a', { href: 'terms.html', target: '_blank', rel: 'noopener', text: 'Terms of Service' }), ' and want my plan to start ' + (down ? 'on that date.' : 'straight away.')))),
       [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openPlans(title); } }), go]);
     $('modal').classList.add('buym');
   }
-  /* Back from Stripe's payment page: the payment is checked straight away rather than waiting for Stripe's own message. */
+  function openManage(title) {
+    var c = credits() || {}; if (!c.own) { openPlans(title); return; }
+    var pl = planOf(c.plan), next = c.next_plan && planOf(c.next_plan);
+    var done = async function (r, msg) { if (!r.ok) return r.error === 'offline' ? 'Connect to the internet and try again' : 'That did not work. Try again.'; await fetchUsage(); renderIfSettings(); openManage(title); toast(msg); return ''; };
+    openModal('Manage plan', h('div', { class: 'mb buyb' },
+      h('div', { class: 'pprice' }, h('b', { class: 'pmname', text: pl.name }), h('span', { text: '\u00a3' + pl.price + ' a year' })),
+      h('div', { class: 'buyval' }, h('p', { text: c.cancelling ? 'Ends on ' + dayText(c.ends) + '. It will not renew.' : next ? 'Changes to ' + next.name + ' on ' + dayText(c.ends) + ' for \u00a3' + next.price + ' a year.' : 'Renews on ' + dayText(c.ends) + ' for \u00a3' + pl.price + '.' })),
+      h('div', { class: 'pmbtns' },
+        busyBtn('', 'Payment details and invoices', 'Opening\u2026', async function () { return toStripe(await planCall({ action: 'billing' })) ? '' : 'Could not open the page. Try again.'; }),
+        c.cancelling ? busyBtn('', 'Keep plan', 'Saving\u2026', async function () { return done(await planCall({ action: 'resume' }), 'Your plan will renew'); }) : h('button', { class: 'btn danger', text: 'Cancel plan', onclick: function () { cancelPlan(title); } }),
+        c.cancelling && c.refund_until ? h('button', { class: 'btn danger', text: 'End now and refund', onclick: function () { cancelPlan(title); } }) : null)),
+      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openPlans(title); } }), h('button', { class: 'btn primary', text: 'Done', onclick: closeModal })]);
+    $('modal').classList.add('buym');
+  }
+  function cancelPlan(title) {
+    var c = credits() || {}, pl = planOf(c.plan), ends = dayText(c.ends), back = c.refund_until && Date.parse(c.refund_until) > Date.now();
+    var act = function (refund) { return async function () {
+      var r = await planCall({ action: 'cancel', refund: refund });
+      if (!r.ok) return r.error === 'offline' ? 'Connect to the internet and try again' : r.error === 'too_late' ? 'The 14 days for a refund are over' : 'That did not work. Try again.';
+      await fetchUsage(); renderIfSettings(); closeModal(); toast(refund ? 'Plan ended. \u00a3' + (r.refunded / 100).toFixed(r.refunded % 100 ? 2 : 0) + ' is on its way back.' : 'Plan cancelled. You can use it until ' + ends + '.'); return '';
+    }; };
+    openModal('Cancel ' + pl.name + '?', h('div', { class: 'mb buyb' }, h('div', { class: 'buyval' },
+      c.cancelling ? null : h('p', { text: 'You keep ' + pl.name + ' until ' + ends + ' and it will not renew.' }), back ? h('p', { text: (c.cancelling ? 'You can end it now' : 'Or end it now') + ' and get your money back, until ' + dayText(c.refund_until) + '.' }) : null, h('p', { text: 'You keep all your matches.' })),
+      h('div', { class: 'pmbtns' }, c.cancelling ? null : busyBtn('danger', 'Cancel plan', 'Cancelling\u2026', act(false)), back ? busyBtn('danger', 'End now and refund', 'Refunding\u2026', act(true)) : null)),
+      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openManage(title); } })]);
+    $('modal').classList.add('buym');
+  }
+  function renderIfSettings() { if (!$('settingsScrim').hidden) renderSettings(); }
+  /* Back from Stripe's pages: the plan is checked straight away rather than waiting for Stripe's own message. */
   async function paidReturn() {
-    var q = /[?&]paid=(cs_[A-Za-z0-9_]+)/.exec(location.search); if (!q) return;
+    var q = /[?&]paid=(cs_[A-Za-z0-9_]+)/.exec(location.search), sw = /[?&]plan=back/.test(location.search); if (!q && !sw) return;
     history.replaceState(null, '', location.pathname);
-    var n = 0;
-    for (var i = 0; i < 4 && !n; i++) {
-      if (i) await new Promise(function (r) { setTimeout(r, 2000); });
-      try { var r = await sb.functions.invoke('stripe-webhook', { body: { type: 'checkout.session.completed', data: { object: { id: q[1] } } } }); if (!r.error && r.data && r.data.ok) n = r.data.sessions; } catch (e) { /* try again */ }
-    }
-    toast(n ? n + ' sessions added' : 'Your sessions will appear once the payment is confirmed');
-    fetchUsage(); if (n) flush();
+    if (sw) { [1500, 6000].forEach(function (t) { setTimeout(function () { fetchUsage().then(renderIfSettings); }, t); }); return; }
+    var plan = null;
+    for (var i = 0; i < 4 && !plan; i++) { if (i) await new Promise(function (r) { setTimeout(r, 2000); }); plan = (await planCall({ session: q[1] })).plan; }
+    await fetchUsage(); renderIfSettings(); toast(plan ? 'You are on ' + planOf(plan).name + ' now' : 'Your plan will show once the payment is confirmed'); if (plan) flush();
   }
   /* One live match per account. A match is on another device if it is live on the server and not one this laptop is holding. */
   async function otherLive() {
@@ -809,7 +862,7 @@
     return h('div', { class: 'nmteam' }, sw, inp, pop);
   }
   function openNewMatch() {
-    var cr = credits(); if (cr && cr.left <= 0) { openPlans('No matches left this month'); return; }
+    var cr = credits(); if (cr && cr.left <= 0) { openPlans('No sessions left this month'); return; }
     if (cr) otherLive().then(function (o) { if (o) openGuard(openNewMatch); });
     var d = { id: uuid(), competition: '', has_et: false, has_pens: false, ct: DEF_CT.slice(), shots: [], read: { status: 'idle' } };
     var hm = h('input', { id: 'nmHome', placeholder: 'Home team', autocomplete: 'off' });
@@ -906,7 +959,7 @@
         h('div', { class: 'nmteams' }, teamBox(d, hm, 0, 'Home team colour'), h('span', { class: 'nmv', text: 'vs' }), teamBox(d, aw, 1, 'Away team colour'))),
       h('div', { class: 'nmrow' }, h('div', { class: 'nmlab', text: 'Competition' }), comp),
       h('div', { class: 'nmrow' }, h('div', { class: 'nmlab' }, h('span', { text: 'Lineups' })), zone, fileIn));
-    if (groups.length) {
+    if (groups.length && (!credits() || credits().share)) {
       /* starts as it was left last time; with only one group there is nothing to choose */
       var last = settings().share.split(',').filter(groupById), pick = last.length ? last : groups.length === 1 ? [groups[0].id] : [];
       var gp = groupPick(pick, function (ids) { pick = ids; keep(); }, 'Choose groups'); gp.id = 'nmGroups';
@@ -955,7 +1008,7 @@
     i.addEventListener('change', function () { var l = Array.prototype.filter.call(i.files || [], function (f) { return f && (!f.type || /^image\//.test(f.type)); }); i.remove(); if (l.length) got(l); });
     document.body.appendChild(i); i.click();
   }
-  function startScan() { var cr = credits(); if (cr && cr.left <= 0) { openPlans('No matches left this month'); return; } pickPhotos(openScan); }
+  function startScan() { if (!noScan()) pickPhotos(openScan); }
   /* A page as a JPEG no longer than 2000 px: the size that is sent, shown and kept. */
   function pageImg(file) {
     return new Promise(function (res, rej) {
@@ -974,7 +1027,7 @@
     var v = h('button', { type: 'button', class: 'pgview', 'aria-label': 'Close preview', onclick: function () { v.remove(); } }, h('img', { src: src, alt: name })); document.body.appendChild(v);
   }
   function openScan(files) {
-    var gid = groupById(homeTab) ? homeTab : null;  /* scanned from a group's tab: the log is shared with that group */
+    var gid = groupById(homeTab) && (!credits() || credits().share) ? homeTab : null;  /* scanned from a group's tab: the log is shared with that group */
     var d = { id: uuid(), competition: '', has_et: false, has_pens: false, ct: DEF_CT.slice() }, pages = [], busy = false;
     var hm = h('input', { id: 'nmHome', placeholder: 'Home team', autocomplete: 'off' }), aw = h('input', { id: 'nmAway', placeholder: 'Away team', autocomplete: 'off' });
     var now = new Date(), day = h('input', { type: 'date', id: 'scDate', 'aria-label': 'Date', value: now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2) });
@@ -1028,7 +1081,7 @@
     $('modal').style.width = 'min(600px,calc(100% - 32px))'; $('modal').style.overflow = 'visible'; $('modal').classList.add('nmmodal');
     drawPages(); addPages(files);
   }
-  function scanWhy(e) { var c = e && e.message; return c === 'too_long' ? 'Too much on one page. Take two photos of it.' : c === 'too_many' ? 'This log has been scanned too many times' : /^(no_key|rate_limited|no_sessions|monthly_limit)$/.test(c) ? readErrorText(e) : 'Could not read the log. Try again.'; }
+  function scanWhy(e) { var c = e && e.message; return c === 'too_long' ? 'Too much on one page. Take two photos of it.' : c === 'too_many' ? 'This log has been scanned too many times' : c === 'scan_limit' ? 'No scans left this month' : c === 'scan_plan' ? 'Scanning is part of Pro' : /^(no_key|rate_limited|no_sessions|monthly_limit)$/.test(c) ? readErrorText(e) : 'Could not read the log. Try again.'; }
   /* What the reader sent, as rows: t timecode text, m minute text, n name, d description, c clip, un: the parts to check, b: [page, top, bottom] in the photo. */
   function scanRows(res) {
     var out = [], str = function (v) { return v == null ? '' : String(v).trim(); };
@@ -1274,7 +1327,7 @@
       chips.scrollTop = chips.scrollHeight;
     }
     async function create(link) {
-      var name = d.name.replace(/\s+/g, ' ').trim(); if (!name || mk.disabled) return;
+      var name = d.name.replace(/\s+/g, ' ').trim(); if (!name || mk.disabled) return; if (noShare()) return;
       if (mail.value.trim()) { if (!line.take()) { toast('Check the email address'); mail.focus(); return; } if (!addMail(line.take())) return; d.typed = mail.value = ''; }
       mk.disabled = true; var n = d.mails.length;
       var r = await groupCall('create_group', { gname: name, everyone_admin: d.all, mails: d.mails });
@@ -1416,11 +1469,13 @@
   function sharedNames(m) { return groupNames(m.group_ids).concat(sentTo[m.id] || []); }
   /* Everything about sharing one finished log. Each choice is saved as it is made. */
   function openShare(x) {
+    var had = (x.group_ids || []).length || (sentTo[x.id] || []).length, may = !credits() || credits().share; if (!had && noShare()) return;
     var mails = (sentTo[x.id] || []).slice(), here = function () { return $('modal').contains(chips) && !$('modalScrim').hidden; };
     function refresh() { if (!match()) renderHome(); }
     var tick = h('div', { class: 'gpills' });
     groups.forEach(function (g) {
       tick.appendChild(h('label', null, h('input', { type: 'checkbox', class: 'switch', checked: (x.group_ids || []).indexOf(g.id) >= 0, onchange: function (e) {
+        if (e.target.checked && noShare()) return;
         x.group_ids = (x.group_ids || []).filter(function (y) { return y !== g.id; }); if (e.target.checked) x.group_ids.push(g.id);
         saveMatch(x); delete grpLogs[g.id]; refresh();
       } }), h('span', { text: g.name })));
@@ -1436,6 +1491,7 @@
       toast(name + ' created with this log in it'); if (here()) { grpBack = function () { openShare(x); }; openGroup(r.data); }
     }
     var line = emailLine('Share', async function (to, b) {
+      if (noShare()) return;
       if (to === S.email.toLowerCase()) { toast('This is your own log'); return; }
       if (mails.indexOf(to) >= 0) { line.clear(); return; }
       b.disabled = true; var r = await groupCall('share_match', { mid: x.id, mail: to });
@@ -1453,8 +1509,8 @@
     drawChips();
     groupModal('Share ' + logName(x), [
       groups.length ? gsec('Share to existing group', '', tick) : null,
-      gsec('Share to new group', '', h('div', { class: 'gline' }, inp, mk)),
-      gsec('Share with individual users', '', line, chips),
+      may ? gsec('Share to new group', '', h('div', { class: 'gline' }, inp, mk)) : null,
+      may || mails.length ? gsec('Share with individual users', '', may ? line : null, chips) : null,
       hasNotes(x) ? h('label', { class: 'gadm' }, h('input', { type: 'checkbox', class: 'switch', checked: !!x.share_notes, onchange: function (e) { x.share_notes = e.target.checked; saveMatch(x); } }), 'Add notes') : null],
       [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openSummary(x); } }), h('button', { class: 'btn primary', text: 'Done', onclick: closeModal })]);
     $('modal').classList.add('shrm');
@@ -2980,9 +3036,9 @@
       useSec.textContent = '';
       if (!a.admin && a.credits) {
         var n = a.credits.left, pl = planOf(a.credits.plan);
-        useSec.appendChild(head(pl.name + ' plan', 'Resets ' + resetIn(a.credits.resets)));
-        useSec.appendChild(h('div', { class: 'crow' }, h('div', { class: 'ubig' }, h('b', { text: String(n) }), h('span', { text: n === 1 ? 'match left' : 'matches left' })),
-          h('button', { class: 'btn buybtn', text: 'Plans', onclick: function () { openPlans(); } })));
+        useSec.appendChild(head(pl.name + ' plan', a.credits.unlimited ? '' : 'Resets ' + resetIn(a.credits.resets)));
+        useSec.appendChild(h('div', { class: 'crow' }, a.credits.unlimited ? h('div', { class: 'uunl', text: 'Unlimited sessions' }) : h('div', { class: 'ubig' }, h('b', { text: String(n) }), h('span', { text: n === 1 ? 'session left' : 'sessions left' })),
+          pl.id === 'team' && !a.credits.own ? null : h('button', { class: 'btn buybtn', text: a.credits.own ? 'Manage plan' : 'Choose plan', onclick: function () { if (a.credits.own) openManage(); else openPlans(); } })));
         drawFeedback(); return;
       }
       if (!a.admin) {
