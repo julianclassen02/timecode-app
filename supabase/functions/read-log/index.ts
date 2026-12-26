@@ -18,7 +18,7 @@ const PROMPT =
   '- kind: "n" for a normal entry. For the match clock: "KO" kick-off, "HT" half time, "2H" second half starts, "FT" full time, "ET" extra time starts, "ETHT" extra time half time, "ET2" second half of extra time starts, "AET" end of extra time, "P" penalties start.\n' +
   '- timecode: time of day as HH:MM:SS (add frames only if written). "" if none. If the hour is left out but clear from other lines, add it.\n' +
   '- minute: match minute as written, for example 23 or 45+2. "" if none.\n' +
-  '- name: the player or team the entry is about, "" if none. team: "h" home, "a" away, "" if you cannot tell.\n' +
+  '- name: the player or team the entry is about, "" if none. team: "h" home, "a" away, "" if you cannot tell. Work it out from the page where you can: a goal that takes the score from 0-0 to 1-0 is by the home team, and every entry about the same player has the same team.\n' +
   '- description: the rest of the entry, as written. Do not shorten, expand or correct it.\n' +
   '- clip: the clip number as written, "" if none.\n' +
   "- top, bottom: where the line sits in the photo, as whole numbers from 0 (top edge) to 1000 (bottom edge).\n" +
