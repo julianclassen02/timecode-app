@@ -13,7 +13,7 @@ const json = (o: unknown, status = 200) =>
 const LIVE = "https://timecodelog.com/", TEST = "https://julianclassen02.github.io/timecode-test/";
 const PLAN: Record<string, { name: string; year: string; has: string }> = {
   timecode_basic_year: { name: "Basic", year: "£19", has: "10 sessions a month" },
-  timecode_pro_year: { name: "Pro", year: "£39", has: "25 sessions a month, sharing and groups, and 5 paper log scans a month" },
+  timecode_pro_year: { name: "Pro", year: "£39", has: "25 sessions a month, sharing and groups, and 10 paper log scans a month" },
 };
 const keyOf = (plan: string) => `timecode_${plan}_year`, planOf = (key: string) => (/^timecode_(basic|pro)_year$/.exec(key || "") || [])[1];
 const env = (k: string) => Deno.env.get(k) || "";

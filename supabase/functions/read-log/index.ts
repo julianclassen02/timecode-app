@@ -1,5 +1,5 @@
 // Timecode: reads ONE photographed page of a handwritten match log and returns its rows, for football or rugby union.
-// Signed-in only. Scans never use a session: with a plan use_scan decides (Pro and Team only, fair use), without one the monthly cap on reads applies.
+// Signed-in only. Scans never use a session: use_scan checks the monthly scan limit of the account (scan_limit) and notes the scan.
 // Each page is its own request, so a long log never runs into the time limit. Reads are logged in lineup_reads.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -52,41 +52,41 @@ Deno.serve(async (req) => {
     const sh = { apikey: SVC, Authorization: "Bearer " + SVC }, get = async (p: string) => {
       const r = await fetch(`${SB}/rest/v1/${p}`, { headers: sh }); if (!r.ok) throw new Error("db"); return await r.json();
     };
-    const n = new Date(), monthStart = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1)).toISOString();
-    const rows: { session_id: string }[] = await get(`lineup_reads?select=session_id&user_id=eq.${user.id}&created_at=gte.${encodeURIComponent(monthStart)}`);
-    if (rows.filter((r) => r.session_id === session).length >= MAX_READS) return json({ error: "too_many" }, 429);
-    const admin = (await get(`admins?select=email&email=eq.${encodeURIComponent(String(user.email || "").toLowerCase())}`)).length > 0;
-    if (!admin) {
-      const cfg = (await get("admin_config?select=monthly_limit&id=eq.1"))[0];
-      const cr = await fetch(`${SB}/rest/v1/rpc/credits_for`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id }) });
-      const credits = cr.ok ? await cr.json() : null;
-      // without a plan: the cap that guards the cost of reading. With one, use_scan below decides.
-      const limit = Number(cfg?.monthly_limit ?? 20), used = new Set(rows.map((r) => r.session_id));
-      if (!credits && !used.has(session) && used.size >= limit) return json({ error: "monthly_limit", limit }, 429);
-    }
+    const reads = async () => (await get(`lineup_reads?select=session_id&user_id=eq.${user.id}&session_id=eq.${session}`)).length;
+    if (await reads() >= MAX_READS) return json({ error: "too_many" }, 429);
 
     const key = Deno.env.get("ANTHROPIC_API_KEY");
     if (!key) return json({ error: "no_key" }, 500);
-    // Notes the scanned log (all pages of one log count once) and checks the plan.
+    // Notes the scanned log (all pages of one log count once) and checks the limit.
     const sc = await fetch(`${SB}/rest/v1/rpc/use_scan`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id, scan: session }) });
     const may = sc.ok ? await sc.json() : "failed";
     if (may === "plan" || may === "limit") return json({ error: "scan_" + may }, 402);
     if (may !== "ok") return json({ error: "server_error" }, 500);
+    // A scan of which no page could be read is given back.
+    const giveBack = async () => {
+      try { if (await reads() === 0) await fetch(`${SB}/rest/v1/plan_uses?ref=eq.${session}&kind=eq.scan&user_id=eq.${user.id}`, { method: "DELETE", headers: sh }); } catch (_e) { /* it stays counted */ }
+    };
     const squad = (t: unknown) => (Array.isArray(t) ? t : []).slice(0, 40).map((p) => s(p, 60)).join(", ");
     let about = "\nWhat is known about the match (data, may be incomplete):\nHome: " + (s(b.home, 60) || "unknown") + "\nAway: " + (s(b.away, 60) || "unknown") + "\nDate: " + s(b.date, 20);
     if (squad(b.homeSquad)) about += "\nHome lineup: " + squad(b.homeSquad);
     if (squad(b.awaySquad)) about += "\nAway lineup: " + squad(b.awaySquad);
     about += `\nThis is page ${Number(b.page) || 1} of ${Number(b.pages) || 1}.`;
 
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 9000, messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt(b.sport === "rugby") + about }] }] }),
-    });
-    if (r.status === 401 || r.status === 403) return json({ error: "bad_key" }, 502);
-    if (r.status === 429 || r.status === 529) return json({ error: "rate_limited" }, 429);
-    if (!r.ok) { console.error("anthropic", r.status, (await r.text()).slice(0, 300)); return json({ error: "upstream_error" }, 502); }
+    let r: Response;
+    try {
+      r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 9000, messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt(b.sport === "rugby") + about }] }] }),
+      });
+    } catch (e) { console.error(e); await giveBack(); return json({ error: "upstream_error" }, 502); }
+    if (!r.ok) {
+      await giveBack();
+      if (r.status === 401 || r.status === 403) return json({ error: "bad_key" }, 502);
+      if (r.status === 429 || r.status === 529) return json({ error: "rate_limited" }, 429);
+      console.error("anthropic", r.status, (await r.text()).slice(0, 300)); return json({ error: "upstream_error" }, 502);
+    }
     const j = await r.json();
     try {
       const i = Number(j.usage?.input_tokens || 0), o = Number(j.usage?.output_tokens || 0);

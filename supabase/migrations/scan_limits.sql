@@ -1,0 +1,1 @@
+-- Applied 27 Dec 2026 as migration scan_limits: admin_config.scan_limit (3), scan_limit(uid), scans_used(uid), use_scan checks it, my_sessions returns scans too. Pro 10, Team 100 (fair use), Free and Basic 0, admins 100.
