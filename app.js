@@ -372,9 +372,8 @@
     if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t || 'Sign out'; }
     if (!outbox.length) return forget(true, go);
     var n = outbox.length;
-    openModal(n === 1 ? '1 change hasn\u2019t been saved yet' : n + ' changes haven\u2019t been saved yet', h('div', { class: 'mb' }, h('p', { style: 'margin:0;color:var(--muted);line-height:1.5', text: 'Connect to the internet to save ' + (n === 1 ? 'it' : 'them') + ' before you sign out.' })),
-      [h('button', { class: 'btn', text: 'Sign out anyway', onclick: function () { forget(!outbox.length, go); } }), h('button', { class: 'btn primary', text: 'Stay signed in', onclick: closeModal })]);
-    $('modal').style.width = 'min(420px,calc(100% - 32px))';
+    openPage(n === 1 ? '1 change hasn\u2019t been saved yet' : n + ' changes haven\u2019t been saved yet', h('div', { class: 'mb' }, h('p', { style: 'margin:0;color:var(--muted);line-height:1.5', text: 'Connect to the internet to save ' + (n === 1 ? 'it' : 'them') + ' before you sign out.' })),
+      [h('button', { class: 'btn', text: 'Sign out anyway', onclick: function () { forget(!outbox.length, go); } }), $('settingsScrim').hidden ? h('button', { class: 'btn primary', text: 'Stay signed in', onclick: closeModal }) : null]);
   }
   /* saved: everything is on the server, so this browser's copy goes. Otherwise it stays here and uploads at the next sign-in. */
   async function forget(saved, go) {
@@ -425,9 +424,8 @@
   /* ================= account: email, password, delete ================= */
   function openAccount() {
     function row(label, value, go) { return h('div', { class: 'grow' }, h('span', { class: 'gc', text: label }), h('span', { class: 'gn', text: value, title: value }), go && h('button', { class: 'btn sm', text: 'Change', 'aria-label': 'Change ' + label.toLowerCase(), onclick: go })); }
-    openModal('Account', h('div', { class: 'mb accl' }, h('div', { class: 'glist' }, row('Email', S.email), row('Password', '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022', changePass))),
-      [h('button', { class: 'btn danger', style: 'margin-right:auto', text: 'Delete account', onclick: dropAccount }), h('button', { class: 'btn primary', text: 'Done', onclick: closeModal })]);
-    $('modal').style.width = 'min(420px,calc(100% - 32px))';
+    openPage('Account', h('div', { class: 'mb accl' }, h('div', { class: 'glist' }, row('Email', S.email), row('Password', '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022', changePass))),
+      [h('button', { class: 'btn danger', text: 'Delete account', onclick: dropAccount })]);
   }
   /* Every change asks for the current password first. fields: [id, label, type, autocomplete]; run gets the values and returns an error text or nothing. */
   function accountForm(title, note, fields, word, danger, run) {
@@ -442,8 +440,7 @@
     } }, note ? h('p', { text: note }) : null);
     fields.forEach(function (f, i) { body.appendChild(h('div', null, h('div', { class: 'label' }, h('label', { for: f[0], text: f[1] })), inps[i])); });
     body.appendChild(err);
-    openModal(title, body, [h('button', { class: 'btn backb', type: 'button', text: 'Back', onclick: openAccount }), go]);
-    $('modal').style.width = 'min(420px,calc(100% - 32px))'; inps[0].focus();
+    openPage(title, body, [go], openAccount); inps[0].focus({ preventScroll: true });
   }
   async function wrongPass(p) {
     if (!p) return 'Enter your password.';
@@ -455,14 +452,13 @@
       if (v[0] && v[1].length < 6) return PASS_SHORT;
       var w = await wrongPass(v[0]); if (w) return w;
       var r = await sb.auth.updateUser({ password: v[1] }); if (r.error) return authWhy(r.error);
-      closeModal(); toast('Password changed');
+      openAccount(); toast('Password changed');
     });
   }
   function dropAccount() {
     var c0 = credits();
     if (c0 && c0.own && !c0.cancelling) {
-      openModal('Cancel your plan first', h('div', { class: 'mb' }, h('p', { style: 'margin:0;color:var(--muted);line-height:1.5', text: 'Your ' + planOf(c0.plan).name + ' plan would go on renewing. Cancel it, then delete your account.' })), [h('button', { class: 'btn backb', text: 'Back', onclick: openAccount }), h('button', { class: 'btn primary', text: 'Manage plan', onclick: function () { openManage(); } })]);
-      $('modal').style.width = 'min(420px,calc(100% - 32px))'; return;
+      openPage('Cancel your plan first', h('div', { class: 'mb' }, h('p', { style: 'margin:0;color:var(--muted);line-height:1.5', text: 'Your ' + planOf(c0.plan).name + ' plan would go on renewing. Cancel it, then delete your account.' })), [h('button', { class: 'btn primary', text: 'Manage plan', onclick: function () { openManage(); } })], openAccount); return;
     }
     var own = groups.filter(function (g) { return g.owner && g.members.length > 1; }).map(function (g) { return g.name; }), cr = credits();
     var note = 'All your matches, logs and notes will be deleted, also for anyone you shared them with. ' +
@@ -492,8 +488,8 @@
     });
     var inp = $('acCode'); inp.inputMode = 'numeric'; inp.maxLength = 6; inp.classList.add('acode');
     inp.addEventListener('input', function () { inp.value = inp.value.replace(/\D/g, ''); });
-    var again = h('button', { class: 'btn quiet', type: 'button', style: 'margin-right:auto', text: 'Send again', onclick: async function () { again.disabled = true; var e = await sendCode(pass); again.disabled = false; toast(e || 'New code sent'); } });
-    $('modal').querySelector('.mf').prepend(again);
+    var again = h('button', { class: 'btn quiet', type: 'button', text: 'Send again', onclick: async function () { again.disabled = true; var e = await sendCode(pass); again.disabled = false; toast(e || 'New code sent'); } });
+    $('modal').querySelector('.mf .backb').after(again);
   }
 
   function pendingIds(table) {
@@ -690,7 +686,7 @@
     var c = credits() || {}, mine = planOf(c.plan), grid = h('div', { class: 'plans' });
     PLANS.forEach(function (p) {
       var on = p === mine, foot = h('span');
-      if (on) foot = c.own ? h('button', { class: 'btn', text: 'Manage plan', onclick: function () { openManage(title); } }) : h('span', { class: 'pcur', text: 'Current plan' });
+      if (on) foot = c.own ? h('button', { class: 'btn', text: 'Manage plan', onclick: function () { openManage(title, function () { openPlans(title); }); } }) : h('span', { class: 'pcur', text: 'Current plan' });
       else if (p.id === 'team') foot = h('a', { class: 'btn', href: 'mailto:support@timecodelog.com?subject=' + encodeURIComponent('Timecode Team plan'), text: 'Contact us' });
       else if (mine.id === 'team') foot = h('span');
       else if (p.price) foot = c.next_plan === p.id ? h('span', { class: 'pcur', text: 'From ' + dayText(c.ends) }) : h('button', { class: 'btn' + (p.id === 'pro' ? ' primary' : ''), text: 'Choose ' + p.name, onclick: function () { confirmPlan(p, title); } });
@@ -699,8 +695,7 @@
         h('div', { class: 'pnum' }, h('b', { text: p.n }), p.id === 'team' ? ' sessions' : ' sessions a month'),
         (function () { var ul = h('ul'); p.has.forEach(function (t) { ul.appendChild(h('li', null, planTick(), h('span', { text: t }))); }); return ul; })(), foot));
     });
-    openModal(title || 'Plans', h('div', { class: 'mb plansb' }, grid, h('p', { class: 'pfine', text: 'Billed yearly. Limits reset every month.' })));
-    $('modal').classList.add('plansm');
+    openPage(title || 'Plans', h('div', { class: 'mb plansb' }, grid), [h('span', { class: 'pfine', text: 'Billed yearly. Limits reset every month.' })], null, 'plansm');
   }
   function dayText(d) { return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
   async function planCall(body) {
@@ -721,44 +716,41 @@
     });
     go.disabled = true; ok.addEventListener('change', function () { go.disabled = !ok.checked; });
     var line = function (t) { return h('p', { text: t }); };
-    openModal(p.name, h('div', { class: 'mb buyb' },
+    openPage(p.name, h('div', { class: 'mb buyb' },
       h('div', { class: 'pprice' }, h('b', { text: '\u00a3' + p.price }), h('span', { text: 'a year' })),
       h('div', { class: 'buyval' },
         down ? line('Starts on ' + dayText(c.ends) + '. You keep ' + planOf(c.plan).name + ' until then.') : up ? line('Starts today. What is left of your ' + planOf(c.plan).name + ' plan is taken off the first payment.') : null,
         line('Renews every year at \u00a3' + p.price + ' until you cancel. We email you about 30 days and 7 days before.'),
         down ? null : line(up ? 'You can reverse this within 14 days by emailing support@timecodelog.com.' : 'Cancel within 14 days of paying for a full refund.')),
       h('label', { class: 'buyok', for: 'buyOk' }, ok, h('span', null, 'I agree to the ', h('a', { href: 'terms.html', target: '_blank', rel: 'noopener', text: 'Terms of Service' }), ' and want my plan to start ' + (down ? 'on that date.' : 'straight away.')))),
-      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openPlans(title); } }), go]);
-    $('modal').classList.add('buym');
+      [go], function () { openPlans(title); }, 'buym');
   }
-  function openManage(title) {
+  function openManage(title, back) {
     var c = credits() || {}; if (!c.own) { openPlans(title); return; }
     var pl = planOf(c.plan), next = c.next_plan && planOf(c.next_plan);
-    var done = async function (r, msg) { if (!r.ok) return r.error === 'offline' ? 'Connect to the internet and try again' : 'That did not work. Try again.'; await fetchUsage(); renderIfSettings(); openManage(title); toast(msg); return ''; };
-    openModal('Manage plan', h('div', { class: 'mb buyb' },
+    var done = async function (r, msg) { if (!r.ok) return r.error === 'offline' ? 'Connect to the internet and try again' : 'That did not work. Try again.'; await fetchUsage(); renderIfSettings(); openManage(title, back); toast(msg); return ''; };
+    openPage('Manage plan', h('div', { class: 'mb buyb' },
       h('div', { class: 'pprice' }, h('b', { class: 'pmname', text: pl.name }), h('span', { text: '\u00a3' + pl.price + ' a year' })),
       h('div', { class: 'buyval' }, h('p', { text: c.cancelling ? 'Ends on ' + dayText(c.ends) + '. It will not renew.' : next ? 'Changes to ' + next.name + ' on ' + dayText(c.ends) + ' for \u00a3' + next.price + ' a year.' : 'Renews on ' + dayText(c.ends) + ' for \u00a3' + pl.price + '.' })),
       h('div', { class: 'pmbtns' },
         busyBtn('', 'Payment details and invoices', 'Opening\u2026', async function () { return toStripe(await planCall({ action: 'billing' })) ? '' : 'Could not open the page. Try again.'; }),
-        c.cancelling ? busyBtn('', 'Keep plan', 'Saving\u2026', async function () { return done(await planCall({ action: 'resume' }), 'Your plan will renew'); }) : h('button', { class: 'btn danger', text: 'Cancel plan', onclick: function () { cancelPlan(title); } }),
-        c.cancelling && c.refund_until ? h('button', { class: 'btn danger', text: 'End now and refund', onclick: function () { cancelPlan(title); } }) : null)),
-      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openPlans(title); } }), h('button', { class: 'btn primary', text: 'Done', onclick: closeModal })]);
-    $('modal').classList.add('buym');
+        c.cancelling ? busyBtn('', 'Keep plan', 'Saving\u2026', async function () { return done(await planCall({ action: 'resume' }), 'Your plan will renew'); }) : h('button', { class: 'btn danger', text: 'Cancel plan', onclick: function () { cancelPlan(title, back); } }),
+        c.cancelling && c.refund_until ? h('button', { class: 'btn danger', text: 'End now and refund', onclick: function () { cancelPlan(title, back); } }) : null)),
+      [back ? null : h('button', { class: 'btn', text: 'All plans', onclick: function () { openPlans(title); } })], back, 'buym');
   }
-  function cancelPlan(title) {
-    var c = credits() || {}, pl = planOf(c.plan), ends = dayText(c.ends), back = c.refund_until && Date.parse(c.refund_until) > Date.now();
+  function cancelPlan(title, back) {
+    var c = credits() || {}, pl = planOf(c.plan), ends = dayText(c.ends), money = c.refund_until && Date.parse(c.refund_until) > Date.now();
     var act = function (refund) { return async function () {
       var r = await planCall({ action: 'cancel', refund: refund });
       if (!r.ok) return r.error === 'offline' ? 'Connect to the internet and try again' : r.error === 'too_late' ? 'The 14 days for a refund are over' : 'That did not work. Try again.';
-      await fetchUsage(); renderIfSettings(); closeModal(); toast(refund ? 'Plan ended. \u00a3' + (r.refunded / 100).toFixed(r.refunded % 100 ? 2 : 0) + ' is on its way back.' : 'Plan cancelled. You can use it until ' + ends + '.'); return '';
+      await fetchUsage(); renderIfSettings(); if (refund) { if ($('settingsScrim').hidden) closeModal(); else toSettings(); } else openManage(title, back); toast(refund ? 'Plan ended. \u00a3' + (r.refunded / 100).toFixed(r.refunded % 100 ? 2 : 0) + ' is on its way back.' : 'Plan cancelled. You can use it until ' + ends + '.'); return '';
     }; };
-    openModal('Cancel ' + pl.name + '?', h('div', { class: 'mb buyb' }, h('div', { class: 'buyval' },
-      c.cancelling ? null : h('p', { text: 'You keep ' + pl.name + ' until ' + ends + ' and it will not renew.' }), back ? h('p', { text: (c.cancelling ? 'You can end it now' : 'Or end it now') + ' and get your money back, until ' + dayText(c.refund_until) + '.' }) : null, h('p', { text: 'You keep all your matches.' })),
-      h('div', { class: 'pmbtns' }, c.cancelling ? null : busyBtn('danger', 'Cancel plan', 'Cancelling\u2026', act(false)), back ? busyBtn('danger', 'End now and refund', 'Refunding\u2026', act(true)) : null)),
-      [h('button', { class: 'btn backb', text: 'Back', onclick: function () { openManage(title); } })]);
-    $('modal').classList.add('buym');
+    openPage('Cancel ' + pl.name + '?', h('div', { class: 'mb buyb' }, h('div', { class: 'buyval' },
+      c.cancelling ? null : h('p', { text: 'You keep ' + pl.name + ' until ' + ends + ' and it will not renew.' }), money ? h('p', { text: (c.cancelling ? 'You can end it now' : 'Or end it now') + ' and get your money back, until ' + dayText(c.refund_until) + '.' }) : null, h('p', { text: 'You keep all your matches.' })),
+      h('div', { class: 'pmbtns' }, c.cancelling ? null : busyBtn('danger', 'Cancel plan', 'Cancelling\u2026', act(false)), money ? busyBtn('danger', 'End now and refund', 'Refunding\u2026', act(true)) : null)),
+      [], Object.assign(function () { openManage(title, back); }, { depth: 3 }), 'buym');
   }
-  function renderIfSettings() { if (!$('settingsScrim').hidden) renderSettings(); }
+  function renderIfSettings() { if (!$('settingsScrim').hidden) { renderSettings(); pageSize(); } }
   /* Back from Stripe's pages: the plan is checked straight away rather than waiting for Stripe's own message. */
   async function paidReturn() {
     var q = /[?&]paid=(cs_[A-Za-z0-9_]+)/.exec(location.search), sw = /[?&]plan=back/.test(location.search); if (!q && !sw) return;
@@ -953,7 +945,7 @@
     comp.className = 'nmcomp'; comp.removeAttribute('style');
     var links = h('span', { class: 'dzlink' },
       h('a', { href: 'https://www.bbc.co.uk/sport/football/scores-fixtures', target: '_blank', rel: 'noopener noreferrer', text: 'BBC Sport fixtures' }), ' \u00b7 ',
-      h('a', { href: '#', text: 'Screenshot example', onclick: function (e) { e.preventDefault(); $('exScrim').hidden = false; $('exClose').focus(); } }));
+      h('a', { href: '#', text: 'Screenshot example', onclick: function (e) { e.preventDefault(); $('modalScrim').classList.add('ex'); $('exScrim').hidden = false; $('exClose').focus(); } }));
     var body = h('div', { class: 'nmx' },
       h('div', { class: 'nmrow' }, h('div', { class: 'nmlab', text: 'Teams' }),
         h('div', { class: 'nmteams' }, teamBox(d, hm, 0, 'Home team colour'), h('span', { class: 'nmv', text: 'vs' }), teamBox(d, aw, 1, 'Away team colour'))),
@@ -2865,15 +2857,48 @@
     }, true);
   }
   /* ================= modal + drawer ================= */
-  function openModal(title, body, footer) {
-    var m = $('modal'); m.className = 'modal'; m.textContent = ''; m.style.width = ''; m.style.overflow = ''; m.ondragover = m.ondragleave = m.ondrop = m.onclick = null;
+  /* One window at a time. A pop-up opened from Settings (openPage) takes its place at the same size, with Back to return; anything else that follows
+     an open pop-up glides from the old size to the new one. */
+  function calm() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function slideIn(el, dx) { if (el.animate && !calm()) el.animate([{ opacity: 0, transform: 'translateX(' + dx + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2,.7,.3,1)' }); }
+  function pageSize() {  /* the size of the Settings window underneath */
+    var m = $('modal'), d = $('settings'); if (!m.classList.contains('page') || $('settingsScrim').hidden) return;
+    m.style.width = d.offsetWidth + 'px'; m.style.height = d.offsetHeight + 'px';
+  }
+  var pageDepth = 0;
+  function openPage(title, body, footer, back, cls) {
+    var m = $('modal'), inSet = !$('settingsScrim').hidden, was = !$('modalScrim').hidden && m.classList.contains('page'), w = m.style.width, ht = m.style.height, depth = back ? (back.depth || 2) : 1;
+    var mf = (back || inSet ? [h('button', { class: 'btn backb', type: 'button', text: 'Back', onclick: function () { pageDepth = 99; if (back) back(); else toSettings(); } })] : []).concat(footer || []);
+    openModal(title, body, mf, true); m.classList.add('page'); if (cls) m.classList.add(cls);
+    m.style.width = 'min(600px,calc(100% - 32px))'; if (inSet) pageSize(); else if (was && ht) { m.style.width = w; m.style.height = ht; } else m.style.height = m.offsetHeight + 'px';
+    if (inSet || was) Array.prototype.forEach.call(m.children, function (c) { slideIn(c.classList.contains('mh') ? c.firstChild : c, pageDepth > depth ? -10 : 10); });
+    pageDepth = depth;
+  }
+  function toSettings() {
+    $('modalScrim').hidden = true; $('modalScrim').classList.add('cut'); $('settingsScrim').classList.remove('under'); pageDepth = 0;
+    Array.prototype.forEach.call($('settings').children, function (c) { slideIn(c.classList.contains('mh') ? c.firstChild : c, -10); });
+  }
+  function openModal(title, body, footer, page) {
+    var m = $('modal'), sc = $('modalScrim'), open = !sc.hidden, from = open && !page && [m.offsetWidth, m.offsetHeight, m.firstChild ? m.firstChild.textContent : ''], under = !$('settingsScrim').hidden;
+    sc.classList.toggle('over', under); sc.classList.toggle('cut', under); if (under) $('settingsScrim').classList.add('under'); m.style.height = '';
+    if (from) Promise.resolve().then(function () {  /* once the caller has set its size */
+      if (!m.animate || calm() || sc.hidden) return; var w = m.offsetWidth, ht = m.offsetHeight, o = { duration: 190, easing: 'cubic-bezier(.2,.7,.3,1)' };
+      if (Math.abs(w - from[0]) > 1 || Math.abs(ht - from[1]) > 1) m.animate([{ width: from[0] + 'px', height: from[1] + 'px', maxHeight: 'none', overflow: 'hidden' }, { width: w + 'px', height: ht + 'px', maxHeight: 'none', overflow: 'hidden' }], o);
+      else if (m.firstChild.textContent === from[2]) return;
+      Array.prototype.forEach.call(m.children, function (c) { c.animate([{ opacity: 0 }, { opacity: 1 }], o); });
+    });
+    m.className = 'modal'; m.textContent = ''; m.style.width = ''; m.style.overflow = ''; m.ondragover = m.ondragleave = m.ondrop = m.onclick = null;
     m.appendChild(h('div', { class: 'mh' }, h('h2', { text: title }), h('button', { class: 'sx', 'aria-label': 'Close', title: 'Close', text: '\u00d7', onclick: closeModal })));
     m.appendChild(body);
     if (footer) { var f = h('div', { class: 'mf' }); footer.forEach(function (b) { if (b) f.appendChild(b); }); m.appendChild(f); }
     $('modalScrim').hidden = false;
   }
   var tutAfter = false;
-  function closeModal() { $('modalScrim').hidden = true; summaryOpen = false; if (tutAfter) { tutAfter = false; if (S.uid && !settings().tut && !match()) openTutorial(true); } }
+  function closeModal() {
+    var page = $('modal').classList.contains('page'), set = !$('settingsScrim').hidden; $('modalScrim').hidden = true; summaryOpen = false; pageDepth = 0;
+    /* closing a page closes Settings with it; after any other pop-up Settings is there again */
+    if (set && page) { $('modalScrim').classList.remove('cut'); closeSettings(); } else if (set) $('settingsScrim').classList.remove('under');
+    if (tutAfter) { tutAfter = false; if (S.uid && !settings().tut && !match()) openTutorial(true); } }
   /* Read-only review of a past match, shown over whatever screen the AP was on. Close with the x (or Esc) to return there. */
   var summaryOpen = false;
   /* Past-match logs are fetched once and kept in memory; hovering a row starts the fetch, so the pop-up opens filled. */
@@ -2979,7 +3004,7 @@
   });
 
 
-  function openSettings() { renderSettings(); $('settingsScrim').hidden = false; }
+  function openSettings() { renderSettings(); $('settingsScrim').classList.remove('under'); $('settingsScrim').hidden = false; }
   function closeSettings() { $('settingsScrim').hidden = true; renderAll(); }
   /* The same click-or-drag box as the New match pop-up. Dropping screenshots here re-reads the lineups for this match. */
   function bbcLink() {
@@ -2991,8 +3016,7 @@
     var t = h('div', { class: 'utab' }, h('div', { class: 'ur uh' }, h('span', { text: 'User' }), h('span', { text: '7 days' }), h('span', { text: 'Total' }), h('span', { text: 'Cost' })));
     (a.users || []).forEach(function (u) { t.appendChild(h('div', { class: 'ur' }, h('span', { class: 'ue', text: u.email, title: u.email }), h('span', { text: String(u.week) }), h('span', { text: String(u.reads) }), h('span', { text: usd(u.cost) }))); });
     if (!(a.users || []).length) t.appendChild(h('div', { class: 'ur' }, h('span', { text: 'No lineup sessions yet' })));
-    openModal('User details', h('div', { class: 'mb usersb' }, t));
-    $('modal').classList.add('usersm');
+    openPage('User details', h('div', { class: 'mb usersb' }, t), null, null, 'usersm');
   }
   function renderSettings() {
     var d = $('settings'); d.textContent = '';
@@ -3199,7 +3223,7 @@
       eye.addEventListener('blur', function () { set(false); });
       eye.addEventListener('click', function (e) { e.preventDefault(); });
     })();
-    $('settingsBtn').addEventListener('click', openSettings);
+    $('settingsBtn').addEventListener('click', openSettings); window.addEventListener('resize', pageSize);
     $('endBtn').addEventListener('click', confirmEnd);
     $('settingsScrim').addEventListener('mousedown', function (e) { if (e.target === $('settingsScrim')) closeSettings(); });
     /* New match only closes with its own buttons, so a stray click or Esc never loses what was typed */
@@ -3208,7 +3232,7 @@
     ['pointerdown', 'focusin'].forEach(function (ev) { document.addEventListener(ev, function (e) { if (e.target.closest && e.target.closest('.nmpop, .nmsw')) return; document.querySelectorAll('.nmpop').forEach(function (p) { p.hidden = true; }); }, true); });
     $('modalScrim').addEventListener('mousedown', function (e) { if (e.target === $('modalScrim') && !sticky()) closeModal(); });
     /* example screenshots sit above the New match pop-up; Esc or click outside closes only them */
-    function closeEx() { $('exScrim').hidden = true; }
+    function closeEx() { $('exScrim').hidden = true; $('modalScrim').classList.remove('ex'); }
     $('exClose').addEventListener('click', closeEx);
     $('exScrim').addEventListener('mousedown', function (e) { if (e.target === $('exScrim')) closeEx(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('exScrim').hidden) { e.preventDefault(); e.stopPropagation(); closeEx(); } }, true);
