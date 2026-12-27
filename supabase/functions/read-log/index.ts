@@ -1,5 +1,5 @@
 // Timecode: reads ONE photographed page of a handwritten match log and returns its rows.
-// Same checks as read-lineup: signed-in only, monthly cap shared with lineup reads (one match = one session).
+// Signed-in only. Scans never use a session: with a plan use_scan decides (Pro and Team only, fair use), without one the monthly cap on reads applies.
 // Each page is its own request, so a long log never runs into the time limit. Reads are logged in lineup_reads.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -60,14 +60,14 @@ Deno.serve(async (req) => {
       const cfg = (await get("admin_config?select=monthly_limit&id=eq.1"))[0];
       const cr = await fetch(`${SB}/rest/v1/rpc/credits_for`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id }) });
       const credits = cr.ok ? await cr.json() : null;
-      if (credits && credits.left <= 0 && !(await get(`plan_uses?select=ref&ref=eq.${session}&user_id=eq.${user.id}`)).length) return json({ error: "no_sessions" }, 402);
-      const limit = credits ? 100 : Number(cfg?.monthly_limit ?? 5), used = new Set(rows.map((r) => r.session_id));
-      if (!used.has(session) && used.size >= limit) return json({ error: "monthly_limit", limit }, 429);
+      // without a plan: the cap that guards the cost of reading. With one, use_scan below decides.
+      const limit = Number(cfg?.monthly_limit ?? 20), used = new Set(rows.map((r) => r.session_id));
+      if (!credits && !used.has(session) && used.size >= limit) return json({ error: "monthly_limit", limit }, 429);
     }
 
     const key = Deno.env.get("ANTHROPIC_API_KEY");
     if (!key) return json({ error: "no_key" }, 500);
-    // Plans: how many logs can be scanned in a month. All pages of one log count once.
+    // Notes the scanned log (all pages of one log count once) and checks the plan.
     const sc = await fetch(`${SB}/rest/v1/rpc/use_scan`, { method: "POST", headers: { ...sh, "Content-Type": "application/json" }, body: JSON.stringify({ uid: user.id, scan: session }) });
     const may = sc.ok ? await sc.json() : "failed";
     if (may === "plan" || may === "limit") return json({ error: "scan_" + may }, 402);

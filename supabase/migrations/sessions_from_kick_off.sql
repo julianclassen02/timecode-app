@@ -2,3 +2,4 @@
 -- session_limit(uid): 100 for admins, plan_limit() with plans, otherwise admin_config.session_limit (5). admin_config.monthly_limit now only caps lineup reads (cost guard).
 -- match_before_insert: a new match needs a session left ('no_sessions'). match_session: counts at kick-off (never refuses), undoing the kick-off returns the session.
 -- my_sessions(): {used, limit, resets} for the signed-in account.
+-- scans_separate_from_sessions: a scanned log never uses a session. use_scan() notes each scanned log for every account; Pro and Team are unlimited with fair use of 100 scanned logs per person a month.
