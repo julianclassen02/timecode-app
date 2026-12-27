@@ -1,0 +1,4 @@
+-- One rule for every account: a session is a match that has been kicked off, or a scanned log that has been saved. Applied 27 Dec 2026 (migration sessions_count_from_kick_off).
+-- session_limit(uid): 100 for admins, plan_limit() with plans, otherwise admin_config.session_limit (5). admin_config.monthly_limit now only caps lineup reads (cost guard).
+-- match_before_insert: a new match needs a session left ('no_sessions'). match_session: counts at kick-off (never refuses), undoing the kick-off returns the session.
+-- my_sessions(): {used, limit, resets} for the signed-in account.
