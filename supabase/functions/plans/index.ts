@@ -75,7 +75,7 @@ export function letter(m: Any, due?: number) {
   const next = m.next_plan && PLAN[keyOf(m.next_plan)] ? PLAN[keyOf(m.next_plan)] : P;
   const bill = `Your ${next.name} plan renews on ${end}. ${due != null ? money(due) : price} will be taken from your saved payment method. It then runs for another 12 months.`;
   const k: Record<string, [string, string[]]> = {
-    plan: [`Your Timecode ${P.name} plan`, [`Your ${P.name} plan is active. It includes ${P.has}.`, `Price: ${price} a year. It renews every year on the same date, next on ${end}, until you cancel. We email you about 30 days and 7 days before each renewal.`, refund, how, "Timecode is provided by Julian Classen, trading as Timecode, United Kingdom."]],
+    plan: [`Your Timecode ${P.name} plan`, [`Your ${P.name} plan is active. It includes ${P.has}.`, `Price: ${price} a year. It renews every year on the same date, next on ${end}, until you cancel. We email you about 30 days and 7 days before each renewal.`, refund, how]],
     renewed: [`Your Timecode ${P.name} plan has renewed`, [`Your ${P.name} plan renewed on ${day(m.period_start)} for another 12 months, for ${price}. It next renews on ${end}.`, `Your right to cancel: ${refund.charAt(0).toLowerCase() + refund.slice(1)}`, how]],
     soon: [`Your Timecode plan renews on ${end}`, [bill, "If you want to keep it, you don't need to do anything.", how]],
     week: [`Reminder: your Timecode plan renews on ${end}`, [bill, "If you want to keep it, you don't need to do anything.", how]],
