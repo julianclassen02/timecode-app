@@ -7,6 +7,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const MODEL = "claude-sonnet-5-5";
+// No use trying again: the AI key no longer works, or its balance or spending limit is used up. The app then says it is not available right now.
+const noService = (status: number, text: string) => [401, 402, 403].includes(status) || (status === 400 && /credit balance|billing|usage limit/i.test(text));
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", ...CORS } });
 
@@ -47,11 +49,10 @@ Deno.serve(async (req) => {
     const user = await who.json();
 
     const b = await req.json();
-    // One session = one match. Every read for the same match (adding a screenshot, re-importing) shares its session id,
-    // so the monthly cap counts matches, not uploads.
+    // Every read for the same match (adding a screenshot, re-importing) shares its session id, so the caps count matches, not uploads.
     const session = String(b.session || "").slice(0, 64) || crypto.randomUUID();
 
-    // Monthly cap on sessions for everyone except admins (admins table). The cap lives in admin_config.monthly_limit.
+    // Monthly cap on reads for everyone except admins (admins table). The cap lives in admin_config.monthly_limit and only guards the cost: sessions are counted at kick-off.
     const svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (svc) {
       const sh = { apikey: svc, Authorization: "Bearer " + svc };
@@ -95,9 +96,12 @@ Deno.serve(async (req) => {
         }],
       }),
     });
-    if (r.status === 401 || r.status === 403) return json({ error: "bad_key" }, 502);
-    if (r.status === 429) return json({ error: "rate_limited" }, 429);
-    if (!r.ok) return json({ error: "upstream_error", status: r.status }, 502);
+    if (!r.ok) {
+      const why = await r.text(); console.error("anthropic", r.status, why.slice(0, 300));
+      if (noService(r.status, why)) return json({ error: "no_key" }, 502);
+      if (r.status === 429 || r.status === 529) return json({ error: "rate_limited" }, 429);
+      return json({ error: "upstream_error", status: r.status }, 502);
+    }
     const j = await r.json();
     // Usage log for the admin counter (Sonnet 5.5 list price: $2 per million input tokens, $10 per million output tokens).
     try {

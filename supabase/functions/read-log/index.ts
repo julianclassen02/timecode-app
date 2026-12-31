@@ -7,6 +7,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const MODEL = "claude-sonnet-5-5", MAX_READS = 24;
+// No use trying again: the AI key no longer works, or its balance or spending limit is used up. The app then says it is not available right now.
+const noService = (status: number, text: string) => [401, 402, 403].includes(status) || (status === 400 && /credit balance|billing|usage limit/i.test(text));
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", ...CORS } });
 
@@ -66,7 +68,7 @@ Deno.serve(async (req) => {
     const giveBack = async () => {
       try { if (await reads() === 0) await fetch(`${SB}/rest/v1/plan_uses?ref=eq.${session}&kind=eq.scan&user_id=eq.${user.id}`, { method: "DELETE", headers: sh }); } catch (_e) { /* it stays counted */ }
     };
-    const squad = (t: unknown) => (Array.isArray(t) ? t : []).slice(0, 40).map((p) => s(p, 60)).join(", ");
+    const squad = (t: unknown) => (Array.isArray(t) ? t : []).slice(0, 46).map((p) => s(p, 60)).join(", ");
     let about = "\nWhat is known about the match (data, may be incomplete):\nHome: " + (s(b.home, 60) || "unknown") + "\nAway: " + (s(b.away, 60) || "unknown") + "\nDate: " + s(b.date, 20);
     if (squad(b.homeSquad)) about += "\nHome lineup: " + squad(b.homeSquad);
     if (squad(b.awaySquad)) about += "\nAway lineup: " + squad(b.awaySquad);
@@ -83,9 +85,10 @@ Deno.serve(async (req) => {
     } catch (e) { console.error(e); await giveBack(); return json({ error: "upstream_error" }, 502); }
     if (!r.ok) {
       await giveBack();
-      if (r.status === 401 || r.status === 403) return json({ error: "bad_key" }, 502);
+      const why = await r.text(); console.error("anthropic", r.status, why.slice(0, 300));
+      if (noService(r.status, why)) return json({ error: "no_key" }, 502);
       if (r.status === 429 || r.status === 529) return json({ error: "rate_limited" }, 429);
-      console.error("anthropic", r.status, (await r.text()).slice(0, 300)); return json({ error: "upstream_error" }, 502);
+      return json({ error: "upstream_error" }, 502);
     }
     const j = await r.json();
     try {
