@@ -1,4 +1,4 @@
-// Match Logger: stores a feedback message and, when configured, emails it to the owner.
+// Timecode: stores a feedback message and, when configured, emails it to the owner.
 // Secrets for the email (optional): RESEND_API_KEY and FEEDBACK_TO. Without them the message is still saved
 // in the feedback table. SUPABASE_URL and SUPABASE_ANON_KEY are automatic.
 const CORS = {
@@ -45,10 +45,10 @@ Deno.serve(async (req) => {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          from: "Match Logger <onboarding@resend.dev>",
+          from: "Timecode <no-reply@timecodelog.com>",
           to: [to],
           reply_to: user.email || undefined,
-          subject: "Match Logger feedback from " + (user.email || "an AP"),
+          subject: "Timecode feedback from " + (user.email || "an AP"),
           html: `<p style="white-space:pre-wrap;font:15px/1.5 sans-serif">${esc(message)}</p><p style="color:#777;font:13px sans-serif">From ${esc(user.email || "unknown")}</p>`,
         }),
       });
