@@ -35,3 +35,7 @@ revoke execute on function public.sample_logs_signup() from public, anon, authen
 drop trigger if exists sample_logs_signup on auth.users;
 create trigger sample_logs_signup after insert on auth.users for each row execute function public.sample_logs_signup();
 -- Filled once from the three logs on the classenjulian24 account (26 and 27 December 2026); to change the samples, update sample_logs.
+
+-- Migration sample_label: marks the sample logs, so Past matches can label them.
+alter table public.matches add column if not exists sample boolean not null default false;
+update public.sample_logs set data = jsonb_set(data, '{match,sample}', 'true');
