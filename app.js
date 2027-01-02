@@ -74,7 +74,7 @@
 
   /* ================= state + local cache ================= */
   var S = { uid: null, email: '', profile: null, matches: [], matchId: null, events: [] };
-  var APP_VERSION = 379;  /* whole-number build counter: bump by 1 on every push. Shown as build / 10 (59 = 5.9, 60 = 6.0, 100 = 10.0). */
+  var APP_VERSION = 380;  /* whole-number build counter: bump by 1 on every push. Shown as build / 10 (59 = 5.9, 60 = 6.0, 100 = 10.0). */
   var ui = { teams: [], tones: [], flash: null, loading: {}, redo: {} };  /* selected filters: team indexes and 'pos'/'neg'; empty = all */
   var comp = { stamp: null, whoRef: null };
 
@@ -1010,7 +1010,7 @@
           try { await navigator.clipboard.writeText(refUrl()); toast('Link copied'); } catch (e) { toast('Could not copy the link'); }
         } })),
         !i ? null : sSect('Your referrals', sRow('groups', 'Remaining referrals', String(Math.max(0, cap - i.done))), sRow('gift', 'Free sessions left', String(i.left)), i.mine === 'waiting' ? sRow('info', 'Log your first match', '+' + n) : null),
-        h('p', { class: 'refp', text: 'New accounts only, up to ' + cap + ' referrals. A match counts with 10 entries and at least 20 minutes of logging. Free sessions earned through referrals never expire.' })];
+        h('p', { class: 'refp', text: 'New accounts only, up to ' + cap + ' referrals. Colleagues who signed up without your link can still open it within 7 days while signed in. A match counts with 10 entries and at least 20 minutes of logging. Free sessions earned through referrals never expire.' })];
     }, { sig: function () { return JSON.stringify(refInfo) + bad; } });
     groupCall('my_referral').then(function (r) { if (S.uid !== uid) return; if (r.ok && r.data && r.data.code) refInfo = Object.assign({ uid: uid }, r.data); else bad = !refInfo; sRedraw(); });
   }
@@ -1886,8 +1886,16 @@
       [h('button', { class: 'btn', text: 'Close', onclick: closeModal }), h('button', { class: 'btn primary', 'data-t': 'Switch account', text: 'Switch account', onclick: function (e) { leave(e.currentTarget, function () { joinMail = mail; authMode = 'up'; $('aEmail').value = mail; }); } })]);
     $('modal').style.width = 'min(420px,calc(100% - 32px))';
   }
+  /* A referral link opened after signing up still counts for a new account. Kept for the next try when there is no connection. */
+  var refBusy = false;
+  async function useRef() {
+    if (refBusy) return; refBusy = true; var uid = S.uid, r = await groupCall('add_referral', { ref: refToken() }); refBusy = false;
+    if (!r.ok || S.uid !== uid) return; var said = refOpened; refOpened = false; dropRef();
+    if (r.data === 'added') toast('Referral added');
+    else if (said) toast(r.data === 'already' ? 'You already have a referral' : r.data === 'own' ? 'This is your own link' : r.data === 'invalid' ? 'This referral link does not work' : 'Referral links only work for new accounts');
+  }
   async function checkLink() {
-    if (S.uid && refToken()) { dropRef(); if (refOpened) toast('Referral links only work for new accounts'); } refOpened = false;
+    if (S.uid && refToken()) await useRef();
     if (joinMail && S.uid && !match() && !overlayOpen()) { var im = joinMail; joinMail = ''; if (im.toLowerCase() !== S.email.toLowerCase()) { wrongMail(im); return; } }
     var t = linkToken() || S.metaLink; if (!t || !S.uid || match() || overlayOpen()) return;
     if (!readUsageCache()) await fetchUsage(); if (grpSoon()) { dropLink(); S.metaLink = ''; toast('Groups are coming soon'); return; }
